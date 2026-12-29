@@ -1,4 +1,11 @@
-const STORE_KEY = 'wm_tasks_v1';
+const SB_URL = 'https://lzpqgyvbwjfpueasixll.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx6cHFneXZid2pmcHVlYXNpeGxsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM3ODE1NTIsImV4cCI6MjEwOTM1NzU1Mn0.BEjzrt3VClEbhWjq2sTCVNK7zjNHtSmPg3KlWZeoFXU';
+const TABLE = SB_URL + '/rest/v1/tasks';
+const HEADERS = {
+  apikey: SB_KEY,
+  Authorization: 'Bearer ' + SB_KEY,
+  'Content-Type': 'application/json'
+};
 let currentFilter = '全部';
 
 const listEl = document.getElementById('task-list');
@@ -13,26 +20,22 @@ function esc(s) {
   }[c]));
 }
 
-function readAll() {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr : [];
-  } catch (e) {
-    return [];
+async function loadTasks() {
+  let url = TABLE + '?select=*&order=created_at.desc';
+  if (currentFilter !== '全部') {
+    url += '&priority=eq.' + encodeURIComponent(currentFilter);
   }
-}
-
-function writeAll(arr) {
-  localStorage.setItem(STORE_KEY, JSON.stringify(arr));
-}
-
-function loadTasks() {
-  const all = readAll().sort((a, b) => b.createdAt - a.createdAt);
-  const tasks = currentFilter === '全部'
-    ? all
-    : all.filter((t) => t.priority === currentFilter);
-  render(tasks);
+  try {
+    const res = await fetch(url, { headers: HEADERS });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(err.message || '加载任务失败');
+      return;
+    }
+    render(await res.json());
+  } catch (e) {
+    alert('加载任务失败，请检查网络后刷新');
+  }
 }
 
 function render(tasks) {
@@ -59,39 +62,61 @@ function render(tasks) {
   });
 }
 
-function addTask() {
+async function addTask() {
   const title = titleInput.value.trim();
   if (!title) {
     alert('请输入任务标题');
     titleInput.focus();
     return;
   }
-  const arr = readAll();
-  arr.push({
-    id: Date.now(),
-    title: title,
-    priority: prioritySelect.value,
-    completed: false,
-    createdAt: Date.now()
-  });
-  writeAll(arr);
-  titleInput.value = '';
-  loadTasks();
+  try {
+    const res = await fetch(TABLE, {
+      method: 'POST',
+      headers: Object.assign({ Prefer: 'return=representation' }, HEADERS),
+      body: JSON.stringify({ title: title, priority: prioritySelect.value })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(err.message || '添加任务失败');
+      return;
+    }
+    titleInput.value = '';
+    loadTasks();
+  } catch (e) {
+    alert('添加任务失败，请检查网络');
+  }
 }
 
-function toggleTask(id, completed) {
-  const arr = readAll();
-  const item = arr.find((t) => t.id === id);
-  if (!item) return;
-  item.completed = completed;
-  writeAll(arr);
-  loadTasks();
+async function toggleTask(id, completed) {
+  try {
+    const res = await fetch(TABLE + '?id=eq.' + id, {
+      method: 'PATCH',
+      headers: HEADERS,
+      body: JSON.stringify({ completed: completed })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(err.message || '更新状态失败');
+      return;
+    }
+    loadTasks();
+  } catch (e) {
+    alert('更新状态失败，请检查网络');
+  }
 }
 
-function deleteTask(id) {
-  const arr = readAll().filter((t) => t.id !== id);
-  writeAll(arr);
-  loadTasks();
+async function deleteTask(id) {
+  try {
+    const res = await fetch(TABLE + '?id=eq.' + id, { method: 'DELETE', headers: HEADERS });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(err.message || '删除任务失败');
+      return;
+    }
+    loadTasks();
+  } catch (e) {
+    alert('删除任务失败，请检查网络');
+  }
 }
 
 addBtn.addEventListener('click', addTask);
@@ -109,7 +134,7 @@ document.getElementById('filter-bar').addEventListener('click', (e) => {
 listEl.addEventListener('click', (e) => {
   const li = e.target.closest('.task-item');
   if (!li) return;
-  const id = Number(li.dataset.id);
+  const id = li.dataset.id;
   if (e.target.classList.contains('btn-delete')) {
     if (confirm('确定删除这条任务吗？')) deleteTask(id);
   } else if (e.target.classList.contains('btn-toggle')) {
